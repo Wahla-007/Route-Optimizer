@@ -261,9 +261,12 @@ function renderStartEndUI() {
 }
 
 // Draw route on leaflet map
-function drawRouteOnMap(routeNodes, routeOrder) {
+// Draw route on leaflet map
+function drawRouteOnMap(routeNodes, routeOrder, roadCoordinates) {
   routeLayer.clearLayers();
-  const coords = routeOrder.map(idx => [routeNodes[idx].lat, routeNodes[idx].lng]);
+  
+  // Use actual roadCoordinates if available, otherwise fallback to straight lines
+  const coords = roadCoordinates || routeOrder.map(idx => [routeNodes[idx].lat, routeNodes[idx].lng]);
 
   // Glow line
   const glow = L.polyline(coords, {
@@ -371,7 +374,7 @@ function renderMarkers(routeNodes, routeOrder) {
 // =============================================
 // ROUTE OPTIMIZATION TRIGGER
 // =============================================
-function optimizeRoute() {
+async function optimizeRoute() {
   if (locations.length === 0) {
     showToast("⚠️ Add some locations first");
     return;
@@ -383,52 +386,103 @@ function optimizeRoute() {
   optIcon.classList.add('spinning');
   optIcon.textContent = '⏳';
 
-  setTimeout(() => {
-    // Build combined ordered list of nodes
-    // [Start Location, ...Outreach Locations, End Location]
-    const routeNodes = [startLocation, ...locations];
-    if (endLocation) {
-      routeNodes.push(endLocation);
+  // Build combined ordered list of nodes
+  // [Start Location, ...Outreach Locations, End Location]
+  const routeNodes = [startLocation, ...locations];
+  if (endLocation) {
+    routeNodes.push(endLocation);
+  }
+
+  let matrix;
+  let useRoadRouting = false;
+
+  try {
+    // Attempt OSRM Table API to calculate driving distance matrix in a single request
+    const coordsString = routeNodes.map(node => `${node.lng},${node.lat}`).join(';');
+    const url = `https://router.project-osrm.org/table/v1/driving/${coordsString}?annotations=distance`;
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("OSRM Table API error");
+    const data = await response.json();
+    if (data.code === 'Ok' && data.distances) {
+      // OSRM returns distances in meters, convert to km
+      matrix = data.distances.map(row => row.map(d => d / 1000));
+      useRoadRouting = true;
+    } else {
+      throw new Error("Invalid OSRM response");
     }
+  } catch (err) {
+    console.warn("OSRM Table API failed, falling back to Haversine displacement:", err);
+    matrix = buildDistanceMatrix(routeNodes);
+  }
 
-    const matrix = buildDistanceMatrix(routeNodes);
-    const algoVal = document.querySelector('input[name="algo"]:checked').value;
+  const algoVal = document.querySelector('input[name="algo"]:checked').value;
 
-    let routeOrder = solveNearestNeighbor(matrix, !!endLocation);
-    if (algoVal === '2opt') {
-      routeOrder = optimize2Opt(routeOrder, matrix, !!endLocation);
+  let routeOrder = solveNearestNeighbor(matrix, !!endLocation);
+  if (algoVal === '2opt') {
+    routeOrder = optimize2Opt(routeOrder, matrix, !!endLocation);
+  }
+
+  currentRoute = routeOrder;
+
+  // Let's get the detailed route polyline and stats
+  let totalDistKm = 0;
+  let driveTimeMin = 0;
+  let roadCoordinates = null;
+
+  if (useRoadRouting) {
+    try {
+      const optimizedCoordsString = routeOrder.map(idx => `${routeNodes[idx].lng},${routeNodes[idx].lat}`).join(';');
+      const routeUrl = `https://router.project-osrm.org/route/v1/driving/${optimizedCoordsString}?overview=full&geometries=geojson`;
+      const routeResponse = await fetch(routeUrl);
+      if (!routeResponse.ok) throw new Error("OSRM Route API error");
+      const routeData = await routeResponse.json();
+      if (routeData.code === 'Ok' && routeData.routes && routeData.routes[0]) {
+        const routeObj = routeData.routes[0];
+        totalDistKm = routeObj.distance / 1000;
+        driveTimeMin = Math.round(routeObj.duration / 60);
+        // OSRM GeoJSON coords are [lng, lat]
+        roadCoordinates = routeObj.geometry.coordinates.map(coord => [coord[1], coord[0]]);
+      } else {
+        throw new Error("Invalid OSRM Route response");
+      }
+    } catch (err) {
+      console.warn("OSRM Route API failed, falling back to straight lines:", err);
     }
+  }
 
-    currentRoute = routeOrder;
-
-    // Calculate final stats
-    let totalDistKm = 0;
+  // Fallback if OSRM Route failed or we are in straight-line displacement fallback mode
+  if (!roadCoordinates) {
+    totalDistKm = 0;
     for (let i = 0; i < routeOrder.length - 1; i++) {
       totalDistKm += matrix[routeOrder[i]][routeOrder[i+1]];
     }
+    driveTimeMin = Math.round((totalDistKm / AVG_SPEED_KMH) * 60);
+  }
 
-    const driveTimeMin = Math.round((totalDistKm / AVG_SPEED_KMH) * 60);
-    const fuelCostPkr = Math.round(totalDistKm * FUEL_COST_PER_KM);
+  const fuelCostPkr = Math.round(totalDistKm * FUEL_COST_PER_KM);
 
-    // Update Dashboard UI Stats
-    document.getElementById('stat-distance').textContent = totalDistKm.toFixed(1) + ' km';
-    document.getElementById('stat-stops').textContent = locations.length;
-    document.getElementById('stat-time').textContent = driveTimeMin > 60 
-      ? `${Math.floor(driveTimeMin/60)}h ${driveTimeMin%60}m` 
-      : `${driveTimeMin} m`;
-    document.getElementById('stat-fuel').textContent = `Rs. ${fuelCostPkr.toLocaleString()}`;
+  // Update Dashboard UI Stats
+  document.getElementById('stat-distance').textContent = totalDistKm.toFixed(1) + ' km';
+  document.getElementById('stat-stops').textContent = locations.length;
+  document.getElementById('stat-time').textContent = driveTimeMin > 60 
+    ? `${Math.floor(driveTimeMin/60)}h ${driveTimeMin%60}m` 
+    : `${driveTimeMin} m`;
+  document.getElementById('stat-fuel').textContent = `Rs. ${fuelCostPkr.toLocaleString()}`;
 
-    // Render components
-    drawRouteOnMap(routeNodes, routeOrder);
-    renderMarkers(routeNodes, routeOrder);
-    renderRouteListUI(routeNodes, routeOrder, matrix);
+  // Render components
+  drawRouteOnMap(routeNodes, routeOrder, roadCoordinates);
+  renderMarkers(routeNodes, routeOrder);
+  renderRouteListUI(routeNodes, routeOrder, matrix);
 
-    optBtn.disabled = false;
-    optIcon.classList.remove('spinning');
-    optIcon.textContent = '🚀';
+  optBtn.disabled = false;
+  optIcon.classList.remove('spinning');
+  optIcon.textContent = '🚀';
 
-    showToast("🚀 Route optimized successfully!");
-  }, 250);
+  if (useRoadRouting && roadCoordinates) {
+    showToast("🚀 Route optimized using real street driving paths!");
+  } else {
+    showToast("🚀 Route optimized using straight-line displacement (offline fallback)");
+  }
 }
 
 // Render outreach itinerary stop sequence
