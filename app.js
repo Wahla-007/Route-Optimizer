@@ -594,30 +594,76 @@ function deleteLocation(id) {
 // =============================================
 // PUBLIC EXPORTS & NAVIGATION
 // =============================================
-function generateGoogleMapsUrl() {
-  if (!currentRoute) return null;
-
-  // Build combined array of coordinates in route order
-  const routeNodes = [startLocation, ...locations];
-  if (endLocation) routeNodes.push(endLocation);
-
-  const stops = currentRoute.map(idx => `${routeNodes[idx].lat},${routeNodes[idx].lng}`);
+// Helper to generate Google Maps URL for a specific leg range (max 10 stops: 1 origin, 8 waypoints, 1 destination)
+function generateLegUrl(stops, startIdx, endIdx) {
+  const legStops = stops.slice(startIdx, endIdx + 1);
+  const coords = legStops.map(s => `${s.lat},${s.lng}`);
   
-  // Google directions URL supports origin + multiple waypoints
-  const origin = stops[0];
-  const destination = stops[stops.length - 1];
-  const waypoints = stops.slice(1, stops.length - 1).join('|');
+  const origin = coords[0];
+  const destination = coords[coords.length - 1];
+  const waypoints = coords.slice(1, coords.length - 1).join('|');
 
   return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&waypoints=${waypoints}&travelmode=driving`;
 }
 
-function navigateGoogleMaps() {
-  const url = generateGoogleMapsUrl();
-  if (!url) {
-    showToast("⚠️ Calculate a route first");
+// Open Google Maps navigation modal with dynamically split sequential parts
+function openGoogleMapsNavigationModal() {
+  if (!currentRoute) {
+    showToast("⚠️ Optimize route first");
     return;
   }
-  window.open(url, '_blank');
+
+  const routeNodes = [startLocation, ...locations];
+  if (endLocation) routeNodes.push(endLocation);
+
+  const stops = currentRoute.map(idx => routeNodes[idx]);
+  const totalStops = stops.length;
+
+  const container = document.getElementById('gmaps-links-container');
+  container.innerHTML = '';
+
+  const MAX_WAYPOINTS = 8; // 1 origin + 8 intermediate waypoints + 1 destination = 10 total stops
+
+  if (totalStops <= 10) {
+    // Single Leg Route
+    const url = generateLegUrl(stops, 0, totalStops - 1);
+    
+    const btn = document.createElement('button');
+    btn.className = 'se-option-btn';
+    btn.onclick = () => window.open(url, '_blank');
+    btn.innerHTML = `
+      <span class="se-icon">🗺️</span>
+      <div style="flex:1;">
+        <strong>Open Entire Route</strong>
+        <small style="color:var(--text-secondary);display:block;font-size:11px;margin-top:1px;">Start → ${stops[totalStops - 1].name} (${totalStops} stops)</small>
+      </div>
+    `;
+    container.appendChild(btn);
+  } else {
+    // Multi-Leg Route (automatically split to adhere to Google Maps 10-stop limit)
+    let legNum = 1;
+    for (let startIdx = 0; startIdx < totalStops - 1; startIdx += MAX_WAYPOINTS) {
+      const endIdx = Math.min(startIdx + MAX_WAYPOINTS, totalStops - 1);
+      const legStops = stops.slice(startIdx, endIdx + 1);
+      const url = generateLegUrl(stops, startIdx, endIdx);
+      
+      const btn = document.createElement('button');
+      btn.className = 'se-option-btn';
+      btn.onclick = () => window.open(url, '_blank');
+      btn.innerHTML = `
+        <span class="se-icon">🗺️</span>
+        <div style="flex:1;">
+          <strong>Part ${legNum}: ${stops[startIdx].name} → ${stops[endIdx].name}</strong>
+          <small style="color:var(--text-secondary);display:block;font-size:11px;margin-top:1px;">Stops ${startIdx} to ${endIdx} (${legStops.length} stops)</small>
+        </div>
+      `;
+      container.appendChild(btn);
+      legNum++;
+    }
+  }
+
+  // Display the modal
+  document.getElementById('modal-gmaps').classList.add('open');
 }
 
 function exportItinerary() {
@@ -769,6 +815,9 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   document.getElementById('modal-se-close').onclick = () => modalSE.classList.remove('open');
+  document.getElementById('modal-gmaps-close').onclick = () => {
+    document.getElementById('modal-gmaps').classList.remove('open');
+  };
 
   // Change Start/End: GPS Options
   document.getElementById('se-gps').onclick = () => {
@@ -879,8 +928,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btn-optimize').onclick = optimizeRoute;
   document.getElementById('fab-optimize').onclick = optimizeRoute;
-  document.getElementById('btn-gmaps').onclick = navigateGoogleMaps;
-  document.getElementById('btn-gmaps-header').onclick = navigateGoogleMaps;
+  document.getElementById('btn-gmaps').onclick = openGoogleMapsNavigationModal;
+  document.getElementById('btn-gmaps-header').onclick = openGoogleMapsNavigationModal;
   document.getElementById('btn-export').onclick = exportItinerary;
   document.getElementById('btn-reset').onclick = () => {
     if (confirm("Reset all target locations to default list?")) {

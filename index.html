@@ -285,6 +285,20 @@
     </div>
   </div>
 
+  <!-- GOOGLE MAPS NAVIGATION MODAL -->
+  <div class="modal-overlay" id="modal-gmaps">
+    <div class="modal">
+      <button class="modal-close" id="modal-gmaps-close">✕</button>
+      <h3 class="modal-title">🗺️ Google Maps Navigation</h3>
+      <p class="modal-desc" style="font-size:12px;color:var(--text-secondary);margin-bottom:16px;line-height:1.5;">
+        Google Maps limits driving directions to a maximum of 10 stops. We've automatically split your optimized route into sequential parts. Click each part in order to navigate:
+      </p>
+      <div class="se-options" id="gmaps-links-container">
+        <!-- Dynamic leg buttons will be rendered here -->
+      </div>
+    </div>
+  </div>
+
   <!-- OVERLAY BACKDROP -->
   <div class="overlay-backdrop" id="overlay-backdrop"></div>
 
