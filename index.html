@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>RouteIQ — Lahore Business Outreach Planner</title>
+  <meta name="description" content="Optimize your business outreach route across restaurants in Lahore with GPS-based navigation." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- HEADER -->
+  <header class="header">
+    <div class="header-inner">
+      <button class="menu-btn" id="menu-btn" aria-label="Toggle menu">☰</button>
+      <div class="logo">
+        <span class="logo-icon">🗺️</span>
+        <div class="logo-text">
+          <span class="logo-title">RouteIQ</span>
+          <span class="logo-sub">Lahore Outreach Planner</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="btn-icon-pill" id="btn-add-loc-header" title="Add Location">＋ Add Location</button>
+        <button class="btn-icon-pill secondary" id="btn-gmaps-header" title="Google Maps">🗺 Navigate</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN LAYOUT -->
+  <div class="app-shell">
+
+    <!-- LEFT PANEL (sidebar) -->
+    <aside class="left-panel" id="left-panel">
+      <div class="panel-scroll">
+
+        <!-- START LOCATION -->
+        <div class="panel-card">
+          <h2 class="card-title"><span class="card-icon">📍</span> Start Location</h2>
+          <div class="location-row" id="start-display">
+            <div class="loc-icon loc-start">S</div>
+            <div class="loc-info">
+              <span class="loc-name" id="start-name">Detecting location…</span>
+              <span class="loc-addr" id="start-addr">—</span>
+            </div>
+            <button class="loc-change-btn" id="btn-change-start" title="Change start">✎</button>
+          </div>
+          <button class="btn-gps" id="btn-gps">
+            <span class="gps-icon" id="gps-icon">◎</span>
+            <span id="gps-label">Use My GPS Location</span>
+          </button>
+        </div>
+
+        <!-- END LOCATION (optional) -->
+        <div class="panel-card">
+          <h2 class="card-title">
+            <span class="card-icon">🏁</span> End Location
+            <span class="optional-tag">optional</span>
+          </h2>
+          <div class="location-row" id="end-display">
+            <div class="loc-icon loc-end">E</div>
+            <div class="loc-info">
+              <span class="loc-name" id="end-name">Not set</span>
+              <span class="loc-addr" id="end-addr">Route ends at last stop</span>
+            </div>
+            <button class="loc-change-btn" id="btn-change-end" title="Set end">✎</button>
+          </div>
+          <button class="btn-clear-end" id="btn-clear-end">✕ Clear End Location</button>
+        </div>
+
+        <!-- ALGORITHM -->
+        <div class="panel-card">
+          <h2 class="card-title"><span class="card-icon">⚙️</span> Route Algorithm</h2>
+          <div class="algo-selector">
+            <label class="algo-option active" id="label-nn">
+              <input type="radio" name="algo" value="nn" checked />
+              <div class="algo-body">
+                <strong>Nearest Neighbor</strong>
+                <small>Fast greedy heuristic</small>
+              </div>
+            </label>
+            <label class="algo-option" id="label-2opt">
+              <input type="radio" name="algo" value="2opt" />
+              <div class="algo-body">
+                <strong>2-Opt Optimized</strong>
+                <small>Better routes, slightly slower</small>
+              </div>
+            </label>
+          </div>
+          <button class="btn-optimize" id="btn-optimize">
+            <span class="btn-icon" id="opt-icon">🚀</span> Optimize Route
+          </button>
+          <div class="btn-row">
+            <button class="btn-secondary" id="btn-reset">↺ Reset</button>
+            <button class="btn-secondary" id="btn-export">⬇ Export</button>
+          </div>
+          <button class="btn-gmaps" id="btn-gmaps">
+            <img src="https://www.google.com/favicon.ico" width="13" height="13" style="border-radius:2px" alt="" />
+            Navigate in Google Maps
+          </button>
+        </div>
+
+        <!-- STATS -->
+        <div class="panel-card">
+          <h2 class="card-title"><span class="card-icon">📊</span> Route Stats</h2>
+          <div class="stats-grid">
+            <div class="stat-item">
+              <span class="stat-value" id="stat-distance">--</span>
+              <span class="stat-label">Distance</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-value" id="stat-stops">0</span>
+              <span class="stat-label">Stops</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-value" id="stat-time">--</span>
+              <span class="stat-label">Drive Time</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-value" id="stat-fuel">--</span>
+              <span class="stat-label">Fuel (PKR)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ROUTE LIST -->
+        <div class="panel-card route-list-card">
+          <h2 class="card-title"><span class="card-icon">📋</span> Stop Order</h2>
+          <div id="route-list">
+            <div class="empty-state">
+              <div class="empty-icon">🏪</div>
+              <p>Click <strong>Optimize Route</strong> to generate your path</p>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /panel-scroll -->
+    </aside>
+
+    <!-- MAP -->
+    <section class="map-area">
+      <div id="map"></div>
+      <div class="map-hint" id="map-hint">🖱 Click markers for details &nbsp;|&nbsp; 🚀 Optimize Route to begin</div>
+      <!-- Mobile FAB -->
+      <button class="fab" id="fab-optimize" title="Optimize Route">🚀</button>
+    </section>
+
+    <!-- RIGHT PANEL -->
+    <aside class="right-panel" id="right-panel">
+      <div class="panel-scroll">
+
+        <div class="panel-card">
+          <h2 class="card-title">
+            <span class="card-icon">📌</span> All Locations
+            <button class="btn-add-small" id="btn-add-loc">＋ Add</button>
+          </h2>
+          <div id="location-list" class="location-list"></div>
+        </div>
+
+        <div class="panel-card pitch-card">
+          <h2 class="card-title"><span class="card-icon">💼</span> Outreach Tips</h2>
+          <ul class="tip-list">
+            <li>📅 <strong>Schedule ahead</strong> — book manager meetings in advance</li>
+            <li>🕙 <strong>Best time:</strong> 10 AM–12 PM or 3–5 PM (off-peak)</li>
+            <li>📁 <strong>Bring pitch decks</strong> printed + digital</li>
+            <li>🤝 <strong>Ask for GM/Owner</strong> directly for faster decisions</li>
+            <li>📸 <strong>Follow up</strong> within 24 hrs via WhatsApp</li>
+          </ul>
+        </div>
+
+      </div>
+    </aside>
+
+  </div><!-- /app-shell -->
+
+  <!-- ============================================================
+       MODALS
+  ============================================================ -->
+
+  <!-- ADD / EDIT LOCATION MODAL -->
+  <div class="modal-overlay" id="modal-add">
+    <div class="modal">
+      <button class="modal-close" id="modal-add-close">✕</button>
+      <h3 class="modal-title" id="modal-add-title">Add Location</h3>
+
+      <div class="form-group">
+        <label>Name *</label>
+        <input type="text" id="inp-name" placeholder="e.g. Monal Restaurant" />
+      </div>
+      <div class="form-group">
+        <label>Category</label>
+        <select id="inp-category">
+          <option value="restaurant">🍽️ Restaurant</option>
+          <option value="cafe">☕ Cafe</option>
+          <option value="office">🏢 Office / Venue</option>
+          <option value="hotel">🏨 Hotel</option>
+          <option value="home">🏠 Home / Base</option>
+          <option value="other">📌 Other</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>Search Address / Place</label>
+        <div class="search-row">
+          <input type="text" id="inp-search" placeholder="Search in Lahore…" />
+          <button class="btn-search" id="btn-geocode">🔍</button>
+        </div>
+        <div id="search-results" class="search-results"></div>
+      </div>
+
+      <div class="coords-row">
+        <div class="form-group half">
+          <label>Latitude</label>
+          <input type="number" id="inp-lat" placeholder="31.xxxx" step="0.0001" />
+        </div>
+        <div class="form-group half">
+          <label>Longitude</label>
+          <input type="number" id="inp-lng" placeholder="74.xxxx" step="0.0001" />
+        </div>
+      </div>
+      <div id="geocode-status" class="geocode-status"></div>
+
+      <div class="form-group">
+        <label>Phone (optional)</label>
+        <input type="text" id="inp-phone" placeholder="+92 xxx xxx xxxx" />
+      </div>
+      <div class="form-group">
+        <label>Hours (optional)</label>
+        <input type="text" id="inp-hours" placeholder="12 PM – 12 AM" />
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-modal-save" id="btn-save-loc">✔ Save Location</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CHANGE START / END MODAL -->
+  <div class="modal-overlay" id="modal-startend">
+    <div class="modal">
+      <button class="modal-close" id="modal-se-close">✕</button>
+      <h3 class="modal-title" id="modal-se-title">Set Start Location</h3>
+
+      <div class="se-options">
+        <button class="se-option-btn" id="se-gps">
+          <span class="se-icon">📡</span>
+          <div>
+            <strong>Use GPS</strong>
+            <small>Get precise current location</small>
+          </div>
+        </button>
+        <button class="se-option-btn" id="se-search-btn">
+          <span class="se-icon">🔍</span>
+          <div>
+            <strong>Search Address</strong>
+            <small>Enter any place or address</small>
+          </div>
+        </button>
+        <button class="se-option-btn" id="se-from-list">
+          <span class="se-icon">📌</span>
+          <div>
+            <strong>Pick from My Locations</strong>
+            <small>Choose an existing stop</small>
+          </div>
+        </button>
+      </div>
+
+      <div id="se-search-area" class="se-search-area hidden">
+        <div class="search-row">
+          <input type="text" id="se-search-input" placeholder="Search place in Lahore…" />
+          <button class="btn-search" id="se-geocode-btn">🔍</button>
+        </div>
+        <div id="se-search-results" class="search-results"></div>
+      </div>
+
+      <div id="se-list-area" class="se-search-area hidden">
+        <div id="se-location-list" class="se-location-list"></div>
+      </div>
+
+      <div id="se-status" class="geocode-status"></div>
+    </div>
+  </div>
+
+  <!-- OVERLAY BACKDROP -->
+  <div class="overlay-backdrop" id="overlay-backdrop"></div>
+
+  <!-- TOAST -->
+  <div class="toast" id="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
